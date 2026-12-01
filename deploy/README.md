@@ -406,9 +406,11 @@ public-key parse fail at startup and sends the Pod into CrashLoopBackOff.
 # Rollout completes and the new Pod is stable (no CrashLoopBackOff).
 kubectl -n nereidlink rollout status deployment/nereidlink
 
-# The mount is wired to the Secret, read-only.
-kubectl -n nereidlink get deployment nereidlink -o go-template \
-  '{{range (index .spec.template.spec.containers 0).volumeMounts}}{{if eq .name "license-key"}}{{.mountPath}} ro={{.readOnly}}{{"\n"}}{{end}}{{end}}'
+# The mount is wired to the Secret, read-only. Note the "go-template=" form:
+# a space-separated template is parsed as a resource name and fails with
+# "template format specified but no template given".
+kubectl -n nereidlink get deployment nereidlink \
+  -o go-template='{{range (index .spec.template.spec.containers 0).volumeMounts}}{{if eq .name "license-key"}}{{.mountPath}} ro={{.readOnly}}{{"\n"}}{{end}}{{end}}'
 
 # Fingerprints of the local public key and the Secret content must match.
 openssl pkey -in "${PUBLIC_KEY}" -pubin -pubout -outform DER | sha256sum
