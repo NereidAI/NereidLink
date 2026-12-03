@@ -63,6 +63,15 @@ spec:
   imagePullSecrets:
 {{ toYaml .Values.imagePullSecrets | indent 4 }}
   primaryUpdateStrategy: unsupervised
+  {{- with .Values.postgresql.cnpg.podSecurityContext }}
+  # Overrides CNPG's default uid/gid 26 security context. Required for
+  # operand images whose postgres user is not uid 26 (the upstream
+  # timescale/timescaledb-ha image is Ubuntu-based and uses uid 1000);
+  # without this the instance manager fails initdb with
+  # "stat /var/lib/postgresql/data/pgdata: permission denied".
+  podSecurityContext:
+{{ toYaml . | indent 4 }}
+  {{- end }}
   bootstrap:
     initdb:
       database: {{ .Values.postgresql.database | quote }}

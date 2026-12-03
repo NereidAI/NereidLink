@@ -51,10 +51,19 @@ type renderedCNPGCluster struct {
 		Name string `yaml:"name"`
 	} `yaml:"metadata"`
 	Spec struct {
-		ImageName       string      `yaml:"imageName"`
-		ImageCatalogRef *catalogRef `yaml:"imageCatalogRef"`
-		Instances       int         `yaml:"instances"`
+		ImageName          string          `yaml:"imageName"`
+		ImageCatalogRef    *catalogRef     `yaml:"imageCatalogRef"`
+		Instances          int             `yaml:"instances"`
+		PodSecurityContext *podSecurityCtx `yaml:"podSecurityContext"`
 	} `yaml:"spec"`
+}
+
+// podSecurityCtx models the corev1 PodSecurityContext fields the chart
+// exposes for operand images whose postgres uid is not CNPG's 26.
+type podSecurityCtx struct {
+	RunAsUser  *int64 `yaml:"runAsUser"`
+	RunAsGroup *int64 `yaml:"runAsGroup"`
+	FSGroup    *int64 `yaml:"fsGroup"`
 }
 
 const cnpgRenderValues = `
@@ -219,14 +228,58 @@ func TestCNPGImageCatalogRendersRef(t *testing.T) {
 	}
 }
 
+// cnpgSecurityContextRenderValues mirrors the timescaledb-ha topology in
+// examples/ha.yaml: catalog image plus the Ubuntu uid 1000 override.
+const cnpgSecurityContextRenderValues = cnpgCatalogRenderValues + `
+    podSecurityContext:
+      runAsUser: 1000
+      runAsGroup: 1000
+      fsGroup: 1000
+`
+
+// TestCNPGDefaultOmitsPodSecurityContext keeps the default topology on
+// CNPG's uid/gid 26 convention: no podSecurityContext block is rendered.
+func TestCNPGDefaultOmitsPodSecurityContext(t *testing.T) {
+	if _, err := exec.LookPath("helm"); err != nil {
+		t.Skip("helm binary not available")
+	}
+
+	cluster := findCNPGCluster(t, renderChart(t, cnpgRenderValues))
+	if cluster.Spec.PodSecurityContext != nil {
+		t.Fatalf("default cluster must not override the security context, got %+v",
+			cluster.Spec.PodSecurityContext)
+	}
+}
+
+// TestCNPGPodSecurityContextRenders verifies the uid 1000 override needed
+// by the upstream timescaledb-ha operand image.
+func TestCNPGPodSecurityContextRenders(t *testing.T) {
+	if _, err := exec.LookPath("helm"); err != nil {
+		t.Skip("helm binary not available")
+	}
+
+	cluster := findCNPGCluster(t, renderChart(t, cnpgSecurityContextRenderValues))
+	sc := cluster.Spec.PodSecurityContext
+	if sc == nil {
+		t.Fatal("cluster must render podSecurityContext when configured")
+	}
+	want := int64(1000)
+	if sc.RunAsUser == nil || *sc.RunAsUser != want ||
+		sc.RunAsGroup == nil || *sc.RunAsGroup != want ||
+		sc.FSGroup == nil || *sc.FSGroup != want {
+		t.Fatalf("podSecurityContext = %+v, want all fields 1000", sc)
+	}
+}
+
 // TestCNPGHelmLint exercises both branches through the chart linter.
 func TestCNPGHelmLint(t *testing.T) {
 	if _, err := exec.LookPath("helm"); err != nil {
 		t.Skip("helm binary not available")
 	}
 	for name, values := range map[string]string{
-		"default": cnpgRenderValues,
-		"catalog": cnpgCatalogRenderValues,
+		"default":         cnpgRenderValues,
+		"catalog":         cnpgCatalogRenderValues,
+		"securityContext": cnpgSecurityContextRenderValues,
 	} {
 		t.Run(name, func(t *testing.T) {
 			valuesFile := writeValues(t, values)
