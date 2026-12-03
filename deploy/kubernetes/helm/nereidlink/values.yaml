@@ -277,7 +277,8 @@ postgresql:
   # count and defeats server-side ceilings. 0 falls back to the pgx default.
   poolMaxConns: 10
   # PostgreSQL requires PGDATA mode 0700, which NFS root-squash forbids; use
-  # node-local block storage for the single replica.
+  # node-local block storage for the single replica. See "Storage classes:
+  # choosing a storage mode" in deploy/README.md for modes A/B/C.
   storageClass: local-path
   size: 20Gi
   accessModes:
@@ -295,6 +296,12 @@ postgresql:
   # before the app migrations run.
   cnpg:
     instances: 3
+    # Mode A (default): node-local RWO keeps each replica's failure domain
+    # independent and the fsync path local. Mode B: HA replicated block
+    # storage (Ceph RBD, Longhorn, EBS) is a drop-in upgrade. Mode C: HA NFS
+    # only as a last resort, and a single NFS server must never back all
+    # three replicas. See "Storage classes: choosing a storage mode" in
+    # deploy/README.md for the three modes and their requirements.
     storageClass: local-path
     size: 20Gi
     # CNPG-compatible image: Debian postgres uid 26 (NOT the Alpine
@@ -362,8 +369,10 @@ nats:
     repository: library/nats
     tag: "2.10-alpine"
     pullPolicy: IfNotPresent
-  # JetStream Raft data MUST live on node-local block storage (fsync/fcntl
-  # semantics; never NFS). Each clustered replica gets its own RWO PVC.
+  # JetStream Raft data needs the same fsync/fcntl guarantees as PGDATA.
+  # Mode A node-local storage is the default and safest choice; see
+  # "Storage classes: choosing a storage mode" in deploy/README.md for the
+  # HA block (B) and NFS (C) alternatives. Each replica gets its own RWO PVC.
   storageClass: local-path
   size: 8Gi
   resources:

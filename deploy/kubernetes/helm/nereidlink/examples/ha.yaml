@@ -18,6 +18,12 @@
 # Node ports 31883/31884 and the ingress host must be free (remove the old
 # single-node release first). Requires >=3 worker nodes for full failure
 # domains; with 2 nodes replicas stack and a node outage loses one vote.
+#
+# Database and Raft storage defaults to Mode A (node-local RWO, independent
+# failure domains). Mode B (HA block storage such as Ceph RBD/Longhorn) and
+# Mode C (clustered HA NFS, last resort) are values-only switches; see
+# "Storage classes: choosing a storage mode" in deploy/README.md before
+# changing postgresql.cnpg.storageClass or nats.storageClass.
 
 replicaCount: 3
 
