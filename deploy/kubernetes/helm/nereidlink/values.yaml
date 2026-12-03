@@ -295,6 +295,11 @@ postgresql:
   # before the app migrations run.
   cnpg:
     instances: 3
+    # Node-local RWO storage keeps each replica's failure domain independent.
+    # HA block storage (Ceph RBD, Longhorn, EBS) is a drop-in upgrade; NFS is
+    # a last resort and a single NFS server must never back all three replicas.
+    # See "Storage classes: block storage vs network filesystems" in
+    # deploy/README.md for the decision table and mount requirements.
     storageClass: local-path
     size: 20Gi
     # CNPG-compatible image: Debian postgres uid 26 (NOT the Alpine

@@ -123,13 +123,62 @@ containers. The device PKI material **and** the tenant-secret AES KEK are
 stored on a persistent volume (`/var/lib/nereidlink`); do not delete that PVC
 or previously sealed secrets become undecryptable.
 
-### Storage note
+### Storage classes: block storage vs network filesystems
 
-* PostgreSQL uses `local-path` (node-local block storage). Postgres requires
-  PGDATA mode `0700`, which the NFS CSI share forbids under root-squash. The
-  bundled single replica is therefore pinned to one node.
-* NATS JetStream and the app data PVC use `nfs-csi`, so they are reachable
-  from any node.
+The chart assigns storage by the **semantics the workload requires**, not by
+whether a backend is advertised as "HA". An HA label changes nothing about
+the protocol a container sees after mount.
+
+| Workload | Default class | Access | Why |
+| --- | --- | --- | --- |
+| PostgreSQL, bundled and CNPG (`postgresql.*.storageClass`) | `local-path` | RWO | PGDATA needs honest fsync/barrier semantics, fcntl advisory locks and mode `0700` |
+| NATS JetStream Raft (`nats.storageClass`) | `local-path` | RWO | The Raft log requires the same fsync/fcntl guarantees; never NFS |
+| App data: PKI, KEK, license clock (`persistence.storageClass`) | `nfs-csi` | RWX | Small shared files every app pod must see identically |
+| Firmware/media blobs | S3-compatible object store | — | An RWX volume is not an object store (no presigned URLs, no object lifecycle) |
+
+**HA block storage (Ceph RBD, Longhorn, Portworx, vSAN, cloud EBS) is the
+preferred production choice when available.** It presents an ordinary RWO
+filesystem after attach, so fsync, advisory locks and `0700` keep local
+semantics while the disk itself is replicated and can be re-attached to
+another node. Point `postgresql.cnpg.storageClass` and `nats.storageClass`
+at that class. Require topology-aware scheduling (`WaitForFirstConsumer`
+plus zone/hostname `allowedTopologies`): three replica volumes whose backing
+devices sit behind the same storage node is fake redundancy.
+
+**HA NFS / clustered NAS is workable but a last resort for PGDATA**, even
+with a redundant server, because the protocol-level hazards survive:
+
+* fsync honesty depends on a `sync` server export plus `hard`, NFSv4.1+
+  client mounts; an `async` export can acknowledge WAL writes that never
+  reached disk, so a power loss corrupts the cluster rather than failing one
+  transaction;
+* PGDATA mode `0700` conflicts with root-squash — disable squashing or align
+  the postgres uid on both sides;
+* fcntl leases depend on the NFS server's lock manager, and a NAS failover
+  can surface stale file handles or expired leases that panic Postgres;
+* every WAL flush pays network round-trip latency, which write-heavy
+  TimescaleDB workloads feel directly.
+
+**A single NFS server must never hold more than one database replica's
+PGDATA.** When all three CNPG instances store their data on one NFS server,
+a server outage removes every copy simultaneously — the streaming replicas
+no longer define an independent failure domain, so the HA topology is
+illusory. Node-local RWO volumes keep each replica's failure domain on its
+own node; that is why the chart defaults database and Raft storage to
+`local-path`.
+
+**Node-local storage does not mean a node failure loses data.** With CNPG
+streaming replication, the operator replaces a lost instance with a fresh
+pod that re-joins through a streaming base backup from the primary; the old
+volume is not needed. What node-local storage gives up is only re-attach
+speed (a full base backup vs. re-mount plus WAL replay).
+
+**Backups are an orthogonal concern and are still mandatory.** Storage
+redundancy and stream replication guard availability; neither protects
+against `DROP TABLE`, logical corruption or ransomware. Configure CNPG
+pgBackRest (`spec.backup`) against S3-compatible object storage regardless
+of the PGDATA StorageClass. Backup archives on NFS or object storage are
+fine — only the live PGDATA and the Raft log are NFS-sensitive.
 
 ### Bring your own infrastructure
 
