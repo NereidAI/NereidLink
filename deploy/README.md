@@ -156,7 +156,11 @@ state, NATS-KV leader election), install with
 `-f deploy/kubernetes/helm/nereidlink/examples/ha.yaml`. It requires the
 CloudNativePG operator and an RWX StorageClass (`nfs-csi` in this
 cluster); see the comment header in that file for prerequisites and
-cutover notes.
+cutover notes. The CNPG operand image defaults to the self-built GHCR
+TimescaleDB image; the example instead uses the upstream
+`timescale/timescaledb-ha` image through a chart-managed `ImageCatalog`
+(its `pg*` tags cannot be auto-detected for the PostgreSQL major
+version), with no custom image build required.
 
 ### Public access / DNS
 

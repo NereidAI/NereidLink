@@ -33,6 +33,19 @@ postgresql:
   mode: cnpg
   cnpg:
     instances: 3
+    # The chart default points at a self-built GHCR image. An upstream
+    # TimescaleDB operand works without any custom build: CNPG injects its
+    # own instance manager, so the image only needs the PostgreSQL binaries
+    # and the TimescaleDB extension. Upstream tags begin with "pg", which
+    # CNPG cannot parse for major-version auto-detection, so the catalog
+    # must declare the major explicitly.
+    image:
+      registry: docker.io
+      repository: timescale/timescaledb-ha
+      tag: pg16.16-ts2.32.2
+    imageCatalog:
+      enabled: true
+      major: 16
 
 nats:
   replicas: 3

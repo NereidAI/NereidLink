@@ -292,10 +292,23 @@ postgresql:
       # Self-built CNPG-compatible TimescaleDB image (deploy/images/postgres/
       # Dockerfile.cnpg) published under the suite's public GHCR namespace;
       # the internal registry is reached via the node mirror (treaty §18).
+      # An upstream operand such as timescale/timescaledb-ha works too, but
+      # its tags (e.g. pg16.16-ts2.32.2) do not begin with the PostgreSQL
+      # major version, so CNPG cannot auto-detect the major: enable
+      # imageCatalog below to declare it explicitly.
       registry: ghcr.io
       repository: nereidai/postgresql
       tag: "16.4-timescale-tsl"
       pullPolicy: IfNotPresent
+    # ImageCatalog integration (CNPG 1.23+). When enabled, the chart renders
+    # a namespaced ImageCatalog carrying the operand image above and points
+    # the Cluster at it through imageCatalogRef instead of imageName. This is
+    # required for third-party images whose tags do not start with the major
+    # version number; the operator injects its instance manager itself, so a
+    # plain TimescaleDB image needs no /controller/manager baked in.
+    imageCatalog:
+      enabled: false
+      major: 16
     resources:
       requests:
         cpu: "100m"

@@ -23,6 +23,24 @@ stringData:
   password: {{ .Values.postgresql.password | quote }}
   database: {{ .Values.postgresql.database | quote }}
 ---
+{{- if .Values.postgresql.cnpg.imageCatalog.enabled }}
+# Namespaced catalog for operand images whose tags do not start with the
+# PostgreSQL major version (CNPG rejects auto-detection for them). The
+# operator injects its own instance manager, so the catalog image only has
+# to provide the PostgreSQL executables and the TimescaleDB extension.
+apiVersion: postgresql.cnpg.io/v1
+kind: ImageCatalog
+metadata:
+  name: {{ include "nereidlink.fullname" . }}-pg-catalog
+  labels:
+{{ include "nereidlink.labels" . | indent 4 }}
+    app.kubernetes.io/component: postgresql
+spec:
+  images:
+    - major: {{ .Values.postgresql.cnpg.imageCatalog.major }}
+      image: {{ include "nereidlink.depImage" (dict "registry" .Values.postgresql.cnpg.image.registry "repository" .Values.postgresql.cnpg.image.repository "tag" .Values.postgresql.cnpg.image.tag) }}
+---
+{{- end }}
 apiVersion: postgresql.cnpg.io/v1
 kind: Cluster
 metadata:
@@ -33,7 +51,15 @@ metadata:
 spec:
   description: NereidLink PostgreSQL with TimescaleDB
   instances: {{ .Values.postgresql.cnpg.instances }}
+  {{- if .Values.postgresql.cnpg.imageCatalog.enabled }}
+  imageCatalogRef:
+    apiGroup: postgresql.cnpg.io
+    kind: ImageCatalog
+    name: {{ include "nereidlink.fullname" . }}-pg-catalog
+    major: {{ .Values.postgresql.cnpg.imageCatalog.major }}
+  {{- else }}
   imageName: {{ include "nereidlink.depImage" (dict "registry" .Values.postgresql.cnpg.image.registry "repository" .Values.postgresql.cnpg.image.repository "tag" .Values.postgresql.cnpg.image.tag) }}
+  {{- end }}
   imagePullSecrets:
 {{ toYaml .Values.imagePullSecrets | indent 4 }}
   primaryUpdateStrategy: unsupervised
