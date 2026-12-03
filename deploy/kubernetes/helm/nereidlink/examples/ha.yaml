@@ -1,9 +1,11 @@
 # Copyright (C) 2026 YIQISOFT
 # SPDX-License-Identifier: Apache-2.0
 
-# Highly available NereidLink topology:
-#   - 2 all-in-one app pods with NATS-KV leader election for the exclusive
+# Highly available NereidLink topology — every tier runs at least three
+# replicas so a single node outage never removes a quorum vote:
+#   - 3 all-in-one app pods with NATS-KV leader election for the exclusive
 #     background roles (telemetry/commands/PKI reads stay active on all pods)
+#   - 3 stateless frontend nginx pods
 #   - CloudNativePG PostgreSQL, 3 instances with automatic primary failover
 #     (requires the cnpg operator installed cluster-wide)
 #   - 3-node NATS JetStream Raft cluster, node-local storage per pod
@@ -17,14 +19,18 @@
 # single-node release first). Requires >=3 worker nodes for full failure
 # domains; with 2 nodes replicas stack and a node outage loses one vote.
 
-replicaCount: 2
+replicaCount: 3
+
+# Stateless console tier: three nginx pods behind the frontend Service.
+frontend:
+  replicaCount: 3
 
 cluster:
   enabled: true
   leaseTTL: "15s"
 
 persistence:
-  # RWX so both app pods see the same PKI/KEK/license-clock directory.
+  # RWX so all three app pods see the same PKI/KEK/license-clock directory.
   storageClass: nfs-csi
   accessModes:
     - ReadWriteMany
@@ -51,8 +57,8 @@ nats:
   replicas: 3
   jetstreamReplicas: 3
 
-# Required: S3-compatible object store shared by both app pods. The RWX
-# volume holds PKI/KEK/license-clock only; blobs must not be local files.
+# Required: S3-compatible object store shared by all three app pods. The
+# RWX volume holds PKI/KEK/license-clock only; blobs must not be local files.
 blob:
   endpoint: "CHANGE_ME_s3_internal_host:port"
   publicEndpoint: "CHANGE_ME_s3_public_host:port"
