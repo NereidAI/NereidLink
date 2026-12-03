@@ -48,6 +48,7 @@ type Option func(*pgxpool.Config)
 func WithMaxConns(maxConns int) Option {
 	return func(cfg *pgxpool.Config) {
 		if maxConns > 0 {
+			//nolint:gosec // G115: pgxpool.MaxConns is int32; the value is a small operator-supplied pool size
 			cfg.MaxConns = int32(maxConns)
 		}
 	}
