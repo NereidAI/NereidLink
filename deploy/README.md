@@ -150,9 +150,10 @@ endpoint is left empty.
 
 ### High availability
 
-The defaults stay single-node (R1). For a multi-replica topology (2 app
-pods, CloudNativePG PostgreSQL, 3-node NATS JetStream, NFS RWX shared
-state, NATS-KV leader election), install with
+The defaults stay single-node (R1). For a multi-replica topology where
+every tier runs at least three replicas (3 app pods, 3 frontend pods,
+CloudNativePG PostgreSQL with 3 instances, 3-node NATS JetStream, NFS
+RWX shared state, NATS-KV leader election), install with
 `-f deploy/kubernetes/helm/nereidlink/examples/ha.yaml`. It requires the
 CloudNativePG operator and an RWX StorageClass (`nfs-csi` in this
 cluster); see the comment header in that file for prerequisites and
