@@ -238,7 +238,11 @@ func runServe(cmd *cobra.Command, args []string) error {
 		return err
 	}
 
-	pool, err := store.Connect(ctx, cfg.Postgres.DSN)
+	// Cap the long-lived server pool so replicas sharing one PostgreSQL
+	// cannot exhaust its max_connections (pgx otherwise allows up to
+	// max(4, NumCPU) per process). One-shot CLI commands stay unbounded.
+	pool, err := store.Connect(ctx, cfg.Postgres.DSN,
+		store.WithMaxConns(cfg.Postgres.PoolMaxConns))
 	if err != nil {
 		return fmt.Errorf("connect postgres: %w", err)
 	}

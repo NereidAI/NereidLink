@@ -650,6 +650,13 @@ type LinkTLSSection struct {
 type PostgresSection struct {
 	// DSN is the PostgreSQL connection string.
 	DSN string `yaml:"dsn"`
+
+	// PoolMaxConns caps the long-lived server connection pool. Zero keeps
+	// the pgx default of max(4, NumCPU), which grows with the node core
+	// count and can exhaust max_connections when several app pods share
+	// one database. One-shot CLI commands ignore this and always use the
+	// pgx default.
+	PoolMaxConns int `yaml:"pool_max_conns"`
 }
 
 // IngestMQTTSection configures the embedded MQTT broker.
@@ -1119,6 +1126,9 @@ func Load(path string) (*Config, error) {
 	if err := c.validateSSO(); err != nil {
 		return nil, err
 	}
+	if err := c.validatePostgres(); err != nil {
+		return nil, err
+	}
 	return &c, nil
 }
 
@@ -1285,6 +1295,15 @@ func validSSOAssignableRole(role string) bool {
 	default:
 		return false
 	}
+}
+
+// validatePostgres verifies the database section. A zero pool size means
+// "use the pgx default", so only negative values are rejected.
+func (c *Config) validatePostgres() error {
+	if c.Postgres.PoolMaxConns < 0 {
+		return fmt.Errorf("postgres: pool_max_conns must not be negative")
+	}
+	return nil
 }
 
 // validateCredentialCache verifies the optional credential cache section.

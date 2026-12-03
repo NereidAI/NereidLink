@@ -160,7 +160,12 @@ cutover notes. The CNPG operand image defaults to the self-built GHCR
 TimescaleDB image; the example instead uses the upstream
 `timescale/timescaledb-ha` image through a chart-managed `ImageCatalog`
 (its `pg*` tags cannot be auto-detected for the PostgreSQL major
-version), with no custom image build required.
+version), with no custom image build required. Each app pod's pgx
+connection pool is capped through `postgresql.poolMaxConns` (default 10;
+the pgx default of `max(4, NumCPU)` per process otherwise exhausts a
+shared database's slots), and the bundled PostgreSQL server ceiling is
+raised from the image default of 25 to `postgresql.maxConnections` 60.
+CNPG manages `max_connections` itself and ignores that value.
 
 ### Public access / DNS
 
