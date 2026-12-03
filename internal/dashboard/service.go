@@ -179,14 +179,22 @@ func (s *Service) Summary(ctx context.Context, tenantID string) (Summary, error)
 				date_bin('5 minutes', now(), TIMESTAMPTZ '2026-01-01'),
 				interval '5 minutes'
 			) AS bucket
+		),
+		counts AS (
+			-- One filtered pass over the hypertable instead of one range
+			-- scan per generated bucket: the tenant/time predicates apply to
+			-- the whole window so chunk pruning and indexes are used once.
+			SELECT date_bin('5 minutes', t.time, TIMESTAMPTZ '2026-01-01') AS bucket,
+			       count(*) AS points
+			FROM ts_telemetry t
+			WHERE t.tenant_id = $1
+			  AND t.time >= (SELECT min(bucket) FROM buckets)
+			  AND t.time <  (SELECT max(bucket) FROM buckets) + interval '5 minutes'
+			GROUP BY 1
 		)
-		SELECT b.bucket, count(t.time) AS points
+		SELECT b.bucket, coalesce(c.points, 0) AS points
 		FROM buckets b
-		LEFT JOIN ts_telemetry t
-			ON t.tenant_id = $1
-			AND t.time >= b.bucket
-			AND t.time < b.bucket + interval '5 minutes'
-		GROUP BY b.bucket
+		LEFT JOIN counts c ON c.bucket = b.bucket
 		ORDER BY b.bucket`, tenantID)
 	if err != nil {
 		return Summary{}, fmt.Errorf("load telemetry buckets: %w", err)
