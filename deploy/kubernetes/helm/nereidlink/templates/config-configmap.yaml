@@ -95,6 +95,12 @@ data:
         - {{ . | quote }}
 {{- end }}
 
+    # dsn comes from the Secret overlay (90-secret.yaml); deep merge keeps
+    # both keys under postgres. pool_max_conns is non-sensitive and bounds
+    # the long-lived server pool (0 leaves the pgx default).
+    postgres:
+      pool_max_conns: {{ .Values.postgresql.poolMaxConns }}
+
     nats:
       url: "{{ include "nereidlink.natsURL" . }}"
       jetstream_replicas: {{ .Values.nats.jetstreamReplicas }}

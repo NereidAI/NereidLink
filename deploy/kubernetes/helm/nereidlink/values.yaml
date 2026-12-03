@@ -263,6 +263,19 @@ postgresql:
   database: nereidlink
   username: nereidlink
   password: nereidlink
+  # maxConnections sets the bundled PostgreSQL server ceiling via postgres
+  # "-c" args. The image default of 25 reserves 3 superuser slots, leaving
+  # 22 for the app: two replicas with pgx's per-process default of 12
+  # exhaust them (SQLSTATE 53300). 60 fits two 10-conn app pools plus the
+  # migration job and admin sessions under the 1Gi memory limit. Ignored in
+  # cnpg mode, where the operator manages postgresql.conf itself (its
+  # default is 100). Set to 0 to render no arg and keep the image default.
+  maxConnections: 60
+  # poolMaxConns caps the app's long-lived pgxpool (rendered as
+  # postgres.pool_max_conns in the ConfigMap). pgx otherwise allows
+  # max(4, NumCPU) connections per process, which grows with the node core
+  # count and defeats server-side ceilings. 0 falls back to the pgx default.
+  poolMaxConns: 10
   # PostgreSQL requires PGDATA mode 0700, which NFS root-squash forbids; use
   # node-local block storage for the single replica.
   storageClass: local-path

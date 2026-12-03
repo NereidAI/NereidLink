@@ -38,10 +38,42 @@ import (
 //go:embed migrations/*.sql
 var migrationsFS embed.FS
 
+// Option customizes the pgxpool configuration built from a DSN.
+type Option func(*pgxpool.Config)
+
+// WithMaxConns caps the pool size. The pgx default is max(4, NumCPU),
+// which scales with the node core count: on a 12-core node every pod opens
+// up to 12 connections, so two app pods exhaust a 25-slot PostgreSQL.
+// Values <= 0 leave the pgx default untouched.
+func WithMaxConns(maxConns int) Option {
+	return func(cfg *pgxpool.Config) {
+		if maxConns > 0 {
+			cfg.MaxConns = int32(maxConns)
+		}
+	}
+}
+
 // Connect creates the shared pgx connection pool. The pool is safe for
 // concurrent use by all services running in the all-in-one process.
-func Connect(ctx context.Context, dsn string) (*pgxpool.Pool, error) {
-	return pgxpool.New(ctx, dsn)
+func Connect(ctx context.Context, dsn string, opts ...Option) (*pgxpool.Pool, error) {
+	cfg, err := parsePoolConfig(dsn, opts...)
+	if err != nil {
+		return nil, err
+	}
+	return pgxpool.NewWithConfig(ctx, cfg)
+}
+
+// parsePoolConfig parses the DSN and applies the options without opening
+// any network connection, so option wiring is unit-testable offline.
+func parsePoolConfig(dsn string, opts ...Option) (*pgxpool.Config, error) {
+	cfg, err := pgxpool.ParseConfig(dsn)
+	if err != nil {
+		return nil, err
+	}
+	for _, opt := range opts {
+		opt(cfg)
+	}
+	return cfg, nil
 }
 
 // Migrate applies all pending up migrations. It is invoked exclusively by the
