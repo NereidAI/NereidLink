@@ -44,9 +44,9 @@ app.kubernetes.io/instance: {{ .Release.Name }}
 {{- end -}}
 
 {{/* Resource base name for the frontend Deployment/Service. It must differ
-from the backend fullname: the backend Service selector has no component
-discriminator, so matching its name/instance labels would capture frontend
-pods too. */}}
+from the backend fullname so the shared name+instance labels never overlap
+between the two tiers; the backend Service additionally filters on the
+app component label. */}}
 {{- define "nereidlink.frontendName" -}}
 {{- printf "%s-frontend" (include "nereidlink.fullname" .) -}}
 {{- end -}}

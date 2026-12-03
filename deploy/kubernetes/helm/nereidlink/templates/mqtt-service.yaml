@@ -20,6 +20,7 @@ spec:
   externalTrafficPolicy: Cluster
   selector:
 {{ include "nereidlink.selectorLabels" . | indent 4 }}
+    app.kubernetes.io/component: app
   ports:
     - name: mqtt
       port: {{ .Values.mqtt.plainPort }}

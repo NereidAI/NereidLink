@@ -17,6 +17,9 @@ spec:
   type: {{ .Values.service.type }}
   selector:
 {{ include "nereidlink.selectorLabels" . | indent 4 }}
+    # The nats/postgresql pods carry the same name+instance labels; scope
+    # endpoints to app pods explicitly so dependency pods can never join.
+    app.kubernetes.io/component: app
   ports:
     - name: http
       port: {{ .Values.service.httpPort }}

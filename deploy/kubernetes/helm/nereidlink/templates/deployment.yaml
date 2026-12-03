@@ -17,6 +17,11 @@ metadata:
 spec:
   replicas: {{ .Values.replicaCount }}
   selector:
+    # Deliberately name+instance only: a Deployment selector is immutable,
+    # so adding the component label here would break helm upgrade on
+    # existing releases. The nats/postgresql pods share these labels but
+    # carry StatefulSet ownerReferences, so the Deployment never adopts
+    # them; traffic-facing Services and the PDB scope on component: app.
     matchLabels:
 {{ include "nereidlink.selectorLabels" . | indent 6 }}
   {{- if gt (int .Values.replicaCount) 1 }}

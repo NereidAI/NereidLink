@@ -3,8 +3,8 @@ Copyright (C) 2026 YIQISOFT
 SPDX-License-Identifier: Apache-2.0
 
 ClusterIP Service for the stateless frontend nginx pods. The distinct
-name label keeps these endpoints out of the backend Service (its selector
-carries no component discriminator).
+name label keeps these endpoints out of the backend Service, whose
+selector additionally scopes endpoints to the app component.
 */ -}}
 apiVersion: v1
 kind: Service
