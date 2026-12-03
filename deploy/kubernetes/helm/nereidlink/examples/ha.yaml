@@ -52,6 +52,14 @@ postgresql:
     imageCatalog:
       enabled: true
       major: 16
+    # The upstream image is Ubuntu-based with postgres uid/gid 1000, while
+    # CNPG defaults its pods to uid/gid 26 (the Debian postgres uid in its
+    # own images). Align the pod security context or initdb fails with a
+    # permission-denied stat on the data directory.
+    podSecurityContext:
+      runAsUser: 1000
+      runAsGroup: 1000
+      fsGroup: 1000
 
 nats:
   replicas: 3
