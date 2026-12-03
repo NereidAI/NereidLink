@@ -123,7 +123,7 @@ containers. The device PKI material **and** the tenant-secret AES KEK are
 stored on a persistent volume (`/var/lib/nereidlink`); do not delete that PVC
 or previously sealed secrets become undecryptable.
 
-### Storage classes: block storage vs network filesystems
+### Storage classes: choosing a storage mode
 
 The chart assigns storage by the **semantics the workload requires**, not by
 whether a backend is advertised as "HA". An HA label changes nothing about
@@ -132,52 +132,107 @@ the protocol a container sees after mount.
 | Workload | Default class | Access | Why |
 | --- | --- | --- | --- |
 | PostgreSQL, bundled and CNPG (`postgresql.*.storageClass`) | `local-path` | RWO | PGDATA needs honest fsync/barrier semantics, fcntl advisory locks and mode `0700` |
-| NATS JetStream Raft (`nats.storageClass`) | `local-path` | RWO | The Raft log requires the same fsync/fcntl guarantees; never NFS |
+| NATS JetStream Raft (`nats.storageClass`) | `local-path` | RWO | The Raft log requires the same fsync/fcntl guarantees as PGDATA; see the three modes below |
 | App data: PKI, KEK, license clock (`persistence.storageClass`) | `nfs-csi` | RWX | Small shared files every app pod must see identically |
 | Firmware/media blobs | S3-compatible object store | — | An RWX volume is not an object store (no presigned URLs, no object lifecycle) |
 
-**HA block storage (Ceph RBD, Longhorn, Portworx, vSAN, cloud EBS) is the
-preferred production choice when available.** It presents an ordinary RWO
-filesystem after attach, so fsync, advisory locks and `0700` keep local
-semantics while the disk itself is replicated and can be re-attached to
-another node. Point `postgresql.cnpg.storageClass` and `nats.storageClass`
-at that class. Require topology-aware scheduling (`WaitForFirstConsumer`
-plus zone/hostname `allowedTopologies`): three replica volumes whose backing
-devices sit behind the same storage node is fake redundancy.
+Database and Raft storage support three modes, selected purely through
+values — no template changes are required. The chart ships Mode A as the
+default because, without knowledge of the operator's storage platform,
+node-local volumes provide the strongest out-of-the-box safety: each replica
+keeps an independent failure domain and nothing sits between Postgres and
+the disk on the fsync path. Modes B and C exist for environments that
+already run the corresponding storage platforms.
 
-**HA NFS / clustered NAS is workable but a last resort for PGDATA**, even
-with a redundant server, because the protocol-level hazards survive:
+#### Mode A — node-local storage (default)
 
-* fsync honesty depends on a `sync` server export plus `hard`, NFSv4.1+
-  client mounts; an `async` export can acknowledge WAL writes that never
-  reached disk, so a power loss corrupts the cluster rather than failing one
-  transaction;
-* PGDATA mode `0700` conflicts with root-squash — disable squashing or align
-  the postgres uid on both sides;
-* fcntl leases depend on the NFS server's lock manager, and a NAS failover
-  can surface stale file handles or expired leases that panic Postgres;
-* every WAL flush pays network round-trip latency, which write-heavy
-  TimescaleDB workloads feel directly.
+Each replica gets an RWO volume on its own node (`local-path` or any
+node-local provisioner).
 
-**A single NFS server must never hold more than one database replica's
-PGDATA.** When all three CNPG instances store their data on one NFS server,
-a server outage removes every copy simultaneously — the streaming replicas
-no longer define an independent failure domain, so the HA topology is
-illusory. Node-local RWO volumes keep each replica's failure domain on its
-own node; that is why the chart defaults database and Raft storage to
-`local-path`.
+* **Choose it when** you have no software-defined storage platform, or you
+  want the simplest topology with genuinely independent failure domains.
+  This is the reference topology used in development and validation.
+* **Failure behavior**: a lost node does not lose data. CNPG replaces the
+  instance with a fresh pod that re-joins through a streaming base backup
+  from the primary; the old volume is not needed. The cost is re-join speed
+  (a full base backup vs. re-mount plus WAL replay).
+* **Configuration**: nothing to do — the chart defaults are already Mode A.
+  To point at a different node-local provisioner:
 
-**Node-local storage does not mean a node failure loses data.** With CNPG
-streaming replication, the operator replaces a lost instance with a fresh
-pod that re-joins through a streaming base backup from the primary; the old
-volume is not needed. What node-local storage gives up is only re-attach
-speed (a full base backup vs. re-mount plus WAL replay).
+  ```yaml
+  postgresql:
+    cnpg:
+      storageClass: local-path   # or any node-local RWO class
+  nats:
+    storageClass: local-path
+  ```
 
-**Backups are an orthogonal concern and are still mandatory.** Storage
-redundancy and stream replication guard availability; neither protects
-against `DROP TABLE`, logical corruption or ransomware. Configure CNPG
-pgBackRest (`spec.backup`) against S3-compatible object storage regardless
-of the PGDATA StorageClass. Backup archives on NFS or object storage are
+#### Mode B — HA replicated block storage
+
+A distributed block system (Ceph RBD, Longhorn, Portworx, vSAN, cloud EBS)
+presents an ordinary RWO filesystem after attach, while the disk itself is
+replicated and can be re-attached to another node. fsync, advisory locks and
+`0700` keep local semantics; this is the standard production choice on
+platforms that operate such storage.
+
+* **Choose it when** a replicated block platform already exists and you want
+  the fastest possible node-replacement recovery without a full base backup.
+* **Requirements**: the StorageClass must use `WaitForFirstConsumer` and
+  topology-aware placement (zone/hostname `allowedTopologies`). Three replica
+  volumes whose backing devices sit behind the same storage node is fake
+  redundancy — verify the replicas' failure domains just as you would for
+  node-local storage.
+* **Configuration**:
+
+  ```yaml
+  postgresql:
+    cnpg:
+      storageClass: longhorn      # ceph-rbd, gp3, ... — any RWO block class
+  nats:
+    storageClass: longhorn
+  ```
+
+#### Mode C — HA NFS / clustered NAS (last resort)
+
+Use only when neither node-local nor replicated block storage is available.
+A redundant NAS removes the single-server problem but NFS protocol hazards
+remain, so all of the following must hold:
+
+* the server export is `sync` (an `async` export can acknowledge WAL writes
+  that never reached disk — a power loss then corrupts the cluster rather
+  than failing one transaction), and clients mount `hard` with NFSv4.1+;
+* root-squash is disabled for the export or the postgres uid is aligned on
+  both sides, otherwise PGDATA mode `0700` cannot be created;
+* NAS failover behavior is understood: lock-manager stalls and stale file
+  handles can panic Postgres, and every WAL flush pays network round-trip
+  latency, which write-heavy TimescaleDB workloads feel directly.
+
+**Hard rule: a single (non-clustered) NFS server must never back more than
+one database replica.** If all three CNPG instances store PGDATA on one NFS
+server, a server outage removes every copy simultaneously and the HA
+topology is illusory — in that situation Mode A is strictly safer.
+
+* **Configuration** (only with a genuinely clustered NAS):
+
+  ```yaml
+  postgresql:
+    cnpg:
+      storageClass: nfs-csi
+  nats:
+    storageClass: nfs-csi
+  ```
+
+The RWX app-data volume (`persistence.storageClass`, PKI/KEK/license clock)
+is unaffected by this choice: shared small files are NFS's natural use case
+and stay on the RWX class in every mode. Blobs stay in S3-compatible object
+storage.
+
+#### Backups are mandatory in every mode
+
+Storage redundancy and streaming replication guard availability; neither
+protects against `DROP TABLE`, logical corruption or ransomware. Configure
+CNPG pgBackRest (`spec.backup`) against S3-compatible object storage
+regardless of the chosen mode. Backup archives on NFS or object storage are
 fine — only the live PGDATA and the Raft log are NFS-sensitive.
 
 ### Bring your own infrastructure
