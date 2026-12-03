@@ -10,6 +10,14 @@ new database via postInitTemplateSQL (runs as superuser), so app migrations
 never need superuser rights.
 */ -}}
 {{- if eq .Values.postgresql.mode "cnpg" }}
+{{- if .Values.postgresql.cnpg.backup.enabled }}
+{{- if not .Values.postgresql.cnpg.backup.s3.destinationPath }}
+{{- fail "postgresql.cnpg.backup.enabled requires postgresql.cnpg.backup.s3.destinationPath (e.g. s3://bucket/prefix)" }}
+{{- end }}
+{{- if not .Values.postgresql.cnpg.backup.s3.credentialsSecret }}
+{{- fail "postgresql.cnpg.backup.enabled requires postgresql.cnpg.backup.s3.credentialsSecret: the name of an existing Secret with the S3 access keys" }}
+{{- end }}
+{{- end }}
 apiVersion: v1
 kind: Secret
 metadata:
@@ -91,10 +99,56 @@ spec:
   postgresql:
     shared_preload_libraries:
       - timescaledb
+  {{- with .Values.postgresql.cnpg.backup }}
+  {{- if .enabled }}
+  # pgBackRest against S3-compatible object storage. WAL archiving starts as
+  # soon as the Cluster is ready; the companion ScheduledBackup below drives
+  # periodic full backups. Credentials come from an operator-managed Secret
+  # (same by-reference pattern as imagePullSecrets), not chart values.
+  backup:
+    barmanObjectStore:
+      destinationPath: {{ .s3.destinationPath | quote }}
+      {{- with .s3.endpointURL }}
+      endpointURL: {{ . | quote }}
+      {{- end }}
+      s3Credentials:
+        accessKeyId:
+          name: {{ .s3.credentialsSecret }}
+          key: {{ .s3.accessKeyIdKey }}
+        secretAccessKey:
+          name: {{ .s3.credentialsSecret }}
+          key: {{ .s3.secretAccessKeyKey }}
+      wal:
+        maxParallel: {{ .wal.maxParallel }}
+      data:
+        compression: {{ .data.compression }}
+        jobs: {{ .data.jobs }}
+    retentionPolicy: {{ .retentionPolicy | quote }}
+  {{- end }}
+  {{- end }}
   resources:
 {{ toYaml .Values.postgresql.cnpg.resources | indent 4 }}
   affinity:
     enablePodAntiAffinity: true
     topologyKey: kubernetes.io/hostname
     podAntiAffinityType: preferred
+{{- if .Values.postgresql.cnpg.backup.enabled }}
+---
+# Periodic full backup; WAL archiving is configured on the Cluster itself,
+# so point-in-time recovery works between scheduled runs. backupOwnerReference
+# self makes the operator garbage-collect Backups when the Cluster is deleted.
+apiVersion: postgresql.cnpg.io/v1
+kind: ScheduledBackup
+metadata:
+  name: {{ include "nereidlink.fullname" . }}-pg-backup
+  labels:
+{{ include "nereidlink.labels" . | indent 4 }}
+    app.kubernetes.io/component: postgresql
+spec:
+  schedule: {{ .Values.postgresql.cnpg.backup.schedule | quote }}
+  backupOwnerReference: self
+  target: primary
+  cluster:
+    name: {{ include "nereidlink.fullname" . }}-postgresql
+{{- end }}
 {{- end }}

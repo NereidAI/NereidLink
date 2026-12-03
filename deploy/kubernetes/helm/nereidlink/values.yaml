@@ -349,6 +349,39 @@ postgresql:
       limits:
         cpu: "2"
         memory: "2Gi"
+    # Optional pgBackRest backups to an S3-compatible object store, managed
+    # by the CNPG operator (CNPG mode only; enabling this in bundled or
+    # external mode fails rendering). Disabled by default: the bucket and
+    # credentials are environment-specific. Like imagePullSecrets, the chart
+    # references a pre-existing credentials Secret by name and never creates
+    # one. Enabling this turns on continuous WAL archiving (the basis for
+    # point-in-time recovery) and renders a ScheduledBackup full-backup cron.
+    # See examples/backup-s3.yaml and the "Backup and recovery" section in
+    # deploy/README.md.
+    backup:
+      enabled: false
+      # Six-field cron (including seconds); 03:00 every night.
+      schedule: "0 0 3 * * *"
+      # pgBackRest retention policy for full backups, e.g. "30d" or "4w".
+      retentionPolicy: "30d"
+      s3:
+        # Required when enabled: s3://bucket[/prefix].
+        destinationPath: ""
+        # Required for MinIO/SeaweedFS and other non-AWS endpoints; leave
+        # empty for real AWS S3.
+        endpointURL: ""
+        region: "us-east-1"
+        # Required when enabled: name of an existing Secret in the release
+        # namespace holding the two keys below.
+        credentialsSecret: ""
+        accessKeyIdKey: ACCESS_KEY_ID
+        secretAccessKeyKey: ACCESS_SECRET_KEY
+      # pgBackRest parallelism and compression tuning.
+      wal:
+        maxParallel: 8
+      data:
+        compression: gzip
+        jobs: 2
 
 # Bundled NATS with JetStream enabled. Set enabled=false and provide
 # nats.externalURL to use your own NATS (must have JetStream available).
