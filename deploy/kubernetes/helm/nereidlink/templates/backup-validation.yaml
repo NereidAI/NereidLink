@@ -1,0 +1,14 @@
+{{- /*
+Copyright (C) 2026 YIQISOFT
+SPDX-License-Identifier: Apache-2.0
+
+Renders no resource: it only validates the optional pgBackRest backup seam.
+That seam is implemented by the CNPG operator, so it exists exclusively in
+postgresql.mode=cnpg. The bundled StatefulSet has no operator to attach
+ScheduledBackup/backup CRs to, and an external database is backed up by its
+own operators. Failing here keeps the misconfiguration from silently doing
+nothing.
+*/ -}}
+{{- if and .Values.postgresql.cnpg.backup.enabled (ne .Values.postgresql.mode "cnpg") -}}
+{{- fail "postgresql.cnpg.backup.enabled=true requires postgresql.mode=cnpg: pgBackRest backups are driven by the CloudNativePG operator" }}
+{{- end -}}

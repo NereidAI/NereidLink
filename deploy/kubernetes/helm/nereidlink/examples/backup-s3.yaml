@@ -1,0 +1,48 @@
+# Copyright (C) 2026 YIQISOFT
+# SPDX-License-Identifier: Apache-2.0
+
+# Optional CNPG pgBackRest backups to an S3-compatible object store. This is
+# a fragment: combine it with your base values, and with examples/ha.yaml for
+# an HA deployment:
+#
+#   helm upgrade nereidlink ./nereidlink -n nereidlink \
+#     -f examples/ha.yaml -f examples/backup-s3.yaml
+#
+# What it enables once applied:
+#   - continuous WAL archiving to object storage (basis for point-in-time
+#     recovery), starting immediately after the Cluster becomes ready
+#   - a nightly full backup driven by a CNPG ScheduledBackup resource
+#   - automatic expiry according to retentionPolicy
+#
+# Prerequisite: the bucket must exist and the credentials Secret must be
+# created in the release namespace BEFORE the upgrade. The chart references
+# the Secret by name and never embeds the keys in values:
+#
+#   kubectl -n nereidlink create secret generic pg-backup-s3 \
+#     --from-literal=ACCESS_KEY_ID='<access-key>' \
+#     --from-literal=ACCESS_SECRET_KEY='<secret-key>'
+#
+# Only works with postgresql.mode=cnpg; any other mode fails rendering.
+postgresql:
+  cnpg:
+    backup:
+      enabled: true
+      # Six-field cron (including seconds): 03:00 every night.
+      schedule: "0 0 3 * * *"
+      retentionPolicy: "30d"
+      s3:
+        # s3://bucket[/prefix] — required.
+        destinationPath: "s3://nereidlink-pgbackrest/nereidlink"
+        # Internal endpoint for non-AWS stores (MinIO, SeaweedFS, Ceph RGW).
+        # Omit endpointURL entirely when targeting real AWS S3.
+        endpointURL: "https://seaweedfs-s3.nereidforge.svc.cluster.local:8333"
+        region: "us-east-1"
+        # Name of the Secret created above; the key names default to
+        # ACCESS_KEY_ID / ACCESS_SECRET_KEY and are overridable via
+        # accessKeyIdKey / secretAccessKeyKey if your Secret differs.
+        credentialsSecret: "pg-backup-s3"
+      wal:
+        maxParallel: 8
+      data:
+        compression: gzip
+        jobs: 2

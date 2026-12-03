@@ -280,6 +280,7 @@ func TestCNPGHelmLint(t *testing.T) {
 		"default":         cnpgRenderValues,
 		"catalog":         cnpgCatalogRenderValues,
 		"securityContext": cnpgSecurityContextRenderValues,
+		"backup":          cnpgBackupRenderValues,
 	} {
 		t.Run(name, func(t *testing.T) {
 			valuesFile := writeValues(t, values)
