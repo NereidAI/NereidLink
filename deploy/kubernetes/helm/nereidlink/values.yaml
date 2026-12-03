@@ -322,6 +322,19 @@ postgresql:
     imageCatalog:
       enabled: false
       major: 16
+    # Optional PodSecurityContext override for the CNPG instance pods.
+    # Empty by default: CNPG then runs as its uid/gid 26 convention, which
+    # matches the self-built GHCR image (Debian-based cloudnative-pg image).
+    # Third-party images may use a different postgres uid: the upstream
+    # timescale/timescaledb-ha image is Ubuntu-based with postgres uid/gid
+    # 1000, so set runAsUser/runAsGroup/fsGroup to 1000 there or initdb
+    # fails with "permission denied" on /var/lib/postgresql/data/pgdata.
+    podSecurityContext: {}
+    #  Example:
+    #  podSecurityContext:
+    #    runAsUser: 1000
+    #    runAsGroup: 1000
+    #    fsGroup: 1000
     resources:
       requests:
         cpu: "100m"
