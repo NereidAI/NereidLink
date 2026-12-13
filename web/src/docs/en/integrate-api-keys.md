@@ -39,3 +39,10 @@ rotate, revoke or delete keys, which prevents a narrowed credential from
 widening its own access. Tenant administrators can review, revoke and delete
 any user's key in the tenant from the **Users & Roles → API keys** tab; users
 create and rotate their own keys on **Account Security**.
+
+## Application SDK
+
+For a full application integration (REST plus real-time WebSocket), use
+the northbound Go SDK with a service account; API keys cannot open a
+WebSocket at GA. See [Integrate applications with the northbound Go
+SDK](help:page/integrate-northbound-sdk).

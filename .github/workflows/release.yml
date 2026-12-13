@@ -10,7 +10,11 @@
 # appears in these callers. The split topology publishes two images per tag:
 # nereidlink-backend (Go process) and nereidlink-frontend (static nginx
 # console). The GitHub Release entry is created by a separate job with
-# job-level contents: write.
+# job-level contents: write. A follow-up job attaches a source-level
+# CycloneDX SBOM for the northbound Go module: the image SBOMs produced by
+# the reusable workflow only describe container contents, while the SDK
+# ships as source from this repository and is never copied into either
+# image.
 #
 # Each caller passes a distinct gha cache-scope matching the ci.yml warm job:
 # without named scopes the two images' gha cache indexes overwrite each other
@@ -100,3 +104,21 @@ jobs:
           else
             gh release create "${GITHUB_REF_NAME}" --generate-notes
           fi
+
+  sdk-sbom:
+    name: Attach northbound SDK source SBOM
+    # Runs after the release entry exists so the asset upload has a target.
+    needs: github-release
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+      - name: Generate CycloneDX SBOM for the northbound Go module
+        uses: anchore/sbom-action@v0
+        with:
+          # Source-only nested module: image SBOMs cannot cover it.
+          path: sdk/northbound/go
+          format: cyclonedx-json
+          output-file: nereidlink-northbound-go-${{ github.ref_name }}.cdx.json
+          upload-release-asset: true
