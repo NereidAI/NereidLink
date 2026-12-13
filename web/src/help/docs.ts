@@ -66,6 +66,7 @@ export const helpEntries: HelpEntry[] = [
   { id: "integrate-direct-device", group: "integration", order: 10 },
   { id: "integrate-gateway", group: "integration", order: 20 },
   { id: "integrate-api-keys", group: "integration", order: 21 },
+  { id: "integrate-northbound-sdk", group: "integration", order: 22 },
   { id: "system-tenants", group: "system", order: 10 },
   { id: "system-audit", group: "system", order: 20 },
   { id: "system-cas", group: "system", order: 30 },

@@ -5,8 +5,9 @@
 #
 # This file runs on every push to main and every pull request with no
 # secrets, enforcing the same local checks contributors run before a task is
-# considered done. Two independent jobs keep backend and frontend feedback
-# parallel.
+# considered done. Three independent jobs keep backend, frontend and the
+# northbound SDK feedback parallel; the SDK is its own Go module, so its
+# gates cannot run inside the root-module backend job.
 #
 # Scope is deliberate: the later ADR-0031 stages (multi-arch image, the
 # testcontainers component suite, SBOM via syft, grype CVE scan, cosign
@@ -53,11 +54,11 @@ jobs:
 
       - name: Check formatting
         run: |
-          unformatted="$(gofmt -l cmd internal)"
+          unformatted="$(gofmt -l cmd internal tools)"
           if [ -n "$unformatted" ]; then
             echo "The following files are not gofmt-clean:"
             echo "$unformatted"
-            echo "Run 'gofmt -w cmd internal' and commit the result."
+            echo "Run 'gofmt -w cmd internal tools' and commit the result."
             exit 1
           fi
 
@@ -82,6 +83,62 @@ jobs:
         # web/dist/.gitkeep keeps the embedded asset path valid in a checkout
         # with no built frontend, so this compiles without the web build.
         run: go build ./...
+
+      - name: Error-code catalog drift check
+        # The northbound error-code catalog is generated from gatewayapi
+        # call sites; a new code without a regenerated catalog fails here.
+        run: make northbound-error-codes-check
+
+  # northbound-sdk gates the independent application SDK module
+  # (sdk/northbound/go, plan: docs/2026-12-12-northbound-sdk-plan.md). It
+  # deliberately reuses the repository lint config rather than inventing a
+  # module-specific one.
+  northbound-sdk:
+    name: Northbound SDK lint & test
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: sdk/northbound/go
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Set up Go
+        uses: actions/setup-go@v6
+        with:
+          go-version-file: sdk/northbound/go/go.mod
+          cache: true
+          cache-dependency-path: sdk/northbound/go/go.sum
+
+      - name: Check formatting
+        run: |
+          unformatted="$(gofmt -l .)"
+          if [ -n "$unformatted" ]; then
+            echo "The following files are not gofmt-clean:"
+            echo "$unformatted"
+            echo "Run 'make sdk-northbound' locally and commit the result."
+            exit 1
+          fi
+
+      - name: go vet
+        run: go vet ./...
+
+      - name: OpenAPI generated-layer drift check
+        working-directory: ${{ github.workspace }}
+        run: make sdk-northbound-check
+
+      - name: golangci-lint
+        uses: golangci/golangci-lint-action@v7
+        with:
+          version: v2.15.0
+          working-directory: sdk/northbound/go
+          args: --config=../../../.golangci.yml --timeout=5m
+
+      - name: Run unit tests
+        run: go test -race ./...
+
+      - name: Build examples
+        run: go build ./examples/...
 
   # frontend runs the Node gates: dependency install is reproducible via the
   # lockfile, then lint, typecheck and the production build.

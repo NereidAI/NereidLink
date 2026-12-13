@@ -1,0 +1,14 @@
+# Copyright (C) 2026 YIQISOFT
+# SPDX-License-Identifier: Apache-2.0
+
+# oapi-codegen v2 configuration for the northbound SDK low-level layer.
+# Regenerate with `make sdk-northbound-gen` from the repository root; the
+# tool version is pinned in the Makefile. The generated output is committed
+# and reviewed, never produced at build time. The field set below is the
+# v2.9-supported schema verified by the M0 generator spike.
+package: gen
+output: gen.go
+generate:
+  models: true
+  client: true
+  echo-server: false

@@ -9,15 +9,41 @@ SHELL := /bin/bash
 # build, which is also how CI runs.
 -include local.mk
 
-export GOROOT := $(HOME)/go
-export GOPATH := $(HOME)/gopath
-export PATH := $(GOROOT)/bin:$(GOPATH)/bin:$(HOME)/node/bin:$(PATH)
+# Toolchain locations. GOROOT is exported only when it actually looks like a
+# Go installation: since Go 1.25 the default GOPROXY lives in $GOROOT/go.env,
+# and a GOROOT pointing at a non-root directory (on CI $(HOME)/go is the
+# default GOPATH) blanks the proxy list and breaks every module download.
+# When the check fails, GOROOT is left unset so go auto-detects from PATH.
+GOROOT ?= $(HOME)/go
+GOPATH ?= $(HOME)/gopath
+ifeq ($(wildcard $(GOROOT)/go.env),)
+GOROOT :=
+endif
+ifneq ($(GOROOT),)
+export GOROOT
+endif
+export GOPATH
+export PATH := $(if $(GOROOT),$(GOROOT)/bin:)$(GOPATH)/bin:$(HOME)/node/bin:$(PATH)
 # Build network endpoints are never hardcoded (treaty §17): set them in the
-# git-ignored local.mk or the shell for regional/lab networks. Empty values
-# keep the toolchains' pristine upstream defaults.
-export GOPROXY ?=
-export HTTP_PROXY ?=
-export HTTPS_PROXY ?=
+# git-ignored local.mk or the shell for regional/lab networks. A variable is
+# exported only when it carries a real value. A zero-entry GOPROXY (empty,
+# whitespace or commas only) makes Go reject module downloads with
+# "GOPROXY list ... contains no entries"; GO_PROXY_GUARD unsets it inside
+# generator recipes so the toolchain's default proxy applies. Real entries,
+# including regional mirrors, are always preserved.
+comma := ,
+ifneq ($(strip $(subst $(comma), ,$(GOPROXY))),)
+export GOPROXY
+else
+unexport GOPROXY
+endif
+GO_PROXY_GUARD := case "$${GOPROXY:-}" in *[![:space:],]*) ;; *) unset GOPROXY;; esac;
+ifdef HTTP_PROXY
+export HTTP_PROXY
+endif
+ifdef HTTPS_PROXY
+export HTTPS_PROXY
+endif
 
 .PHONY: dev infra-up infra-down migrate seed test lint web-dev web-build build image image-frontend image-coap proto adapters
 
@@ -161,3 +187,53 @@ sdk-device-examples:
 	cd $(DEVICE_SDK_DIR) && go build ./examples/...
 
 sdk-device: sdk-device-vet sdk-device-lint sdk-device-test sdk-device-examples
+
+# Northbound (application-side) Go SDK: its own independent module under
+# sdk/northbound/go, generated low-level layer plus hand-written facades and
+# the realtime WebSocket package. See docs/2026-12-12-northbound-sdk-plan.md.
+NORTHBOUND_SDK_DIR := sdk/northbound/go
+OAPI_CODEGEN_VERSION := v2.9.0
+OPENAPI_SPEC := docs/api/openapi.yaml
+
+sdk-northbound-gen:
+	cd $(NORTHBOUND_SDK_DIR)/gen && $(GO_PROXY_GUARD) go run github.com/oapi-codegen/oapi-codegen/v2/cmd/oapi-codegen@$(OAPI_CODEGEN_VERSION) -config oapi-codegen.yaml ../../../../$(OPENAPI_SPEC)
+	cd $(NORTHBOUND_SDK_DIR) && $(GO_PROXY_GUARD) go mod tidy && gofmt -w .
+
+# Drift guard: regenerate into a temp directory and diff against the
+# committed output. A spec change without regenerated gen/ fails here.
+sdk-northbound-check:
+	tmp=$$(mktemp -d) && trap 'rm -rf $$tmp' EXIT && \
+	cp $(NORTHBOUND_SDK_DIR)/gen/oapi-codegen.yaml $$tmp/ && \
+	(cd $$tmp && $(GO_PROXY_GUARD) go run github.com/oapi-codegen/oapi-codegen/v2/cmd/oapi-codegen@$(OAPI_CODEGEN_VERSION) -config oapi-codegen.yaml $(PWD)/$(OPENAPI_SPEC)) && \
+	diff -u $(NORTHBOUND_SDK_DIR)/gen/gen.go $$tmp/gen.go
+
+sdk-northbound-test:
+	cd $(NORTHBOUND_SDK_DIR) && go test ./...
+
+sdk-northbound-vet:
+	cd $(NORTHBOUND_SDK_DIR) && go vet ./...
+
+sdk-northbound-lint:
+	cd $(NORTHBOUND_SDK_DIR) && golangci-lint run --config ../../../.golangci.yml
+
+sdk-northbound-examples:
+	cd $(NORTHBOUND_SDK_DIR) && go build \
+		-ldflags "-X github.com/nereidai/nereidlink/sdk/northbound/go.Version=$(VERSION)" \
+		./examples/...
+
+sdk-northbound: sdk-northbound-vet sdk-northbound-lint sdk-northbound-test sdk-northbound-examples
+
+# Opt-in black-box suite against a live deployment; skips without
+# NL_TEST_BASE_URL/NL_TEST_CLIENT_ID/NL_TEST_CLIENT_SECRET. Never wire
+# this target into the default sdk-northbound gate or per-PR CI.
+sdk-northbound-contract:
+	cd $(NORTHBOUND_SDK_DIR) && go test ./contract/ -count=1 -v
+
+# Error-code catalog for the northbound integration docs: generated from
+# gatewayapi call sites by tools/error-codes-gen; the -check target fails
+# when docs/protocols/northbound/error-codes.md is stale.
+northbound-error-codes:
+	$(GO_PROXY_GUARD) go run ./tools/error-codes-gen
+
+northbound-error-codes-check:
+	$(GO_PROXY_GUARD) go run ./tools/error-codes-gen -check
