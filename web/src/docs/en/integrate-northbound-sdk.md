@@ -1,3 +1,5 @@
+<!-- Copyright (C) 2026 YIQISOFT; SPDX-License-Identifier: Apache-2.0 -->
+
 # Integrate applications with the northbound Go SDK
 
 The northbound Go SDK lets an external application call the NereidLink

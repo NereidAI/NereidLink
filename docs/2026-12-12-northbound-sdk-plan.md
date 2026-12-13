@@ -294,13 +294,14 @@ on manual Close: no reconnect, drain channels
   `web/src/docs/{en,zh}/integrate-northbound-sdk.md` (quickstart, service
   account setup, examples), registered in `src/help/docs.ts` with a wired
   help entry point; `npm run check:i18n` and `npm run check:help` must pass
-  and the entry must be verified in the running UI per AGENTS.md §2.
+  and the entry must be verified in the running UI.
 - `sdk/northbound/go/README.md` — install, five-minute example, link to the
-  spec, semver and support statement.
-- M2 updates `docs/FEATURES.md` (new northbound-SDK inventory section) and,
-  when the 4.2 drift is fixed server-side, an `L-0xx` LESSONS_LEARNED entry
-  (symptom: documented control ops silently rejected; rule: wire frames
-  shipped in specs require a handler-or-planned-marker test).
+  spec, versioning and support statement.
+- The WS contract drift lesson (documented control ops silently rejected;
+  rule: wire frames shipped in specs require a handler-or-planned-marker
+  test) is enforced directly by
+  `internal/gatewayapi/ws_contract_spec_test.go`; this repository has no
+  separate LESSONS_LEARNED inventory.
 
 ## 9. Build, CI and release wiring
 
@@ -329,7 +330,7 @@ on manual Close: no reconnect, drain channels
 |---|---|---|
 | M0 — freeze readiness | 12/12 → 12/15 | WS contract reconciliation decisions and spec corrections (4.2); generator spike with go/no-go; module skeleton, auth/errors/pagination/retry core; Makefile + CI job; integration-spec outline |
 | M1 — feature complete | 12/16 → 12/21 | Generated REST layer (or MVP fallback); all ADR-0017 facades; realtime package with reconnect, gap-fill, proactive token reconnect; four examples; unit tests |
-| M2 — GA readiness | 12/22 → 12/27 (closed 2026-12-13) | Compose contract tests green; integration spec final; bilingual help docs wired; FEATURES.md/README; VERSION/ldflags verification and repo-level SBOM coverage; soak-style reconnect test (72h-style disconnect/reconnect cycles at small scale) |
+| M2 — GA readiness | 12/22 → 12/27 (closed 2026-12-13) | Compose contract tests green; integration spec final; bilingual help docs wired; README; VERSION/ldflags verification and repo-level SBOM coverage; soak-style reconnect test (72h-style disconnect/reconnect cycles at small scale) |
 | GA | week of 12/28 | Ships inside the platform release; `nlk.Version` reports the repository tag-derived VERSION, no SDK-specific tag |
 
 ### M0 outcome (closed 2026-12-12, ahead of the 12/15 freeze)
@@ -339,7 +340,7 @@ on manual Close: no reconnect, drain channels
   and answer `WS_UNSUPPORTED_SUBSCRIPTION`), `model_inventory` documented,
   per-connection seq/at-most-once semantics stated, `QUOTA_EXCEEDED`
   documented. Drift is now CI-guarded by
-  `internal/gatewayapi/ws_contract_spec_test.go` (L-154).
+  `internal/gatewayapi/ws_contract_spec_test.go`.
 - Generator spike **GO** (oapi-codegen v2.9.0; 225 paths, 423 methods,
   666 types; compiles; single runtime dep). Spike also fixed three strict-
   spec defect classes that lenient tooling had tolerated (malformed
@@ -403,7 +404,8 @@ on manual Close: no reconnect, drain channels
   `-ldflags -X ...nlk.Version=$(VERSION)` with the same git-derived
   Makefile VERSION as the platform binary; asserted by
   `version_test.go` (fails under an injected value, passes by default);
-  the example build target injects VERSION. L-155 records the rule.
+  the example build target injects VERSION. The single-version-source rule
+  applies to every future SDK in this repository.
 - **Soak test:** `realtime/soak_test.go` drives 8 redial/replay cycles
   against a flaky in-process WS server, asserting subscription replay on
   every reconnect, frame delivery on the stabilized final connection,
@@ -427,7 +429,8 @@ on manual Close: no reconnect, drain channels
   `docs/protocols/northbound/error-codes.md` — 317 distinct codes
   (312 REST, 3 OAuth, 3 WebSocket) with observed HTTP statuses,
   transport and source handlers. `make northbound-error-codes-check`
-  runs in the backend CI job; L-156 records the rule.
+  runs in the backend CI job; catalogs of literals scattered across call
+  sites must be generated, never hand-maintained.
 - **Integration spec finalized:** status moved to Final; §3 links the
   generated catalog; §9 records M2 closure; new §10 gives per-resource
   REST gap-fill recipes (all 14 WS resources mapped to facade/generated
@@ -436,9 +439,12 @@ on manual Close: no reconnect, drain channels
   CycloneDX source SBOM of `sdk/northbound/go` to the GitHub release —
   image SBOMs cannot cover the source-only nested module. No submodule
   tag handling is needed (open question 1 closed).
-- **Inventory:** FEATURES.md gained a "Northbound application SDK"
-  section and the help-center count moved to 45; LESSONS_LEARNED L-155
-  and L-156 added.
+- **Inventory:** the help-center catalog gained the bilingual
+  `integrate-northbound-sdk` topic (cross-linked from the API-keys guides),
+  and `docs/product/FEATURE-HIGHLIGHTS.{en,zh}.md` gained a Northbound
+  application SDK bullet in the Developer Ecosystem section. This
+  repository has no FEATURES.md or LESSONS_LEARNED.md; the governing
+  rules from those records are kept in this plan and enforced by tests.
 - **Gates:** `make sdk-northbound` (vet/golangci/test -race/examples
   with ldflags), root `gofmt`/`go vet`/`make lint` (0 issues)/`go build`
   (full embedded binary)/66-package test suite, `sdk-northbound-check`

@@ -1,3 +1,5 @@
+<!-- Copyright (C) 2026 YIQISOFT; SPDX-License-Identifier: Apache-2.0 -->
+
 # 使用北向 Go SDK 接入应用
 
 北向 Go SDK 让外部应用可以调用 NereidLink REST API 并订阅实时 WebSocket

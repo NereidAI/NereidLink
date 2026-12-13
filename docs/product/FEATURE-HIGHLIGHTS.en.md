@@ -312,6 +312,13 @@ domain and is continuously refined alongside the product.
   (credentials, telemetry, attributes, commands, shadow, OTA, connectors,
   discovery and probes), with no background loops or policy logic, and with
   examples and integration tests.
+- **Northbound application SDK**: a public Go module for application
+  integrations — a generated REST client with hand-written facades (devices,
+  profiles, telemetry, commands, alarms, shadow and attributes), typed
+  error envelope, pagination iterator, idempotency and safe-method retry,
+  plus a realtime WebSocket package with automatic reconnect, subscription
+  replay and slow-consumer policies; service-account bearer auth with
+  at-most-once delivery and REST gap-fill on every reconnect.
 - **Adapter SDK**: a public adapter framework with zero internal
   dependencies, reused directly by the built-in MQTT/HTTP ingresses.
 - **Device simulators**: MQTT, HTTP and CoAP simulators with configurable
